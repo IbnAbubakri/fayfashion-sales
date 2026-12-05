@@ -153,12 +153,24 @@ export function normalizeInsert(b, catalogProducts = []) {
   }
 }
 
-export function normalizeUpdate(b) {
+export function normalizeUpdate(b, existing = {}) {
+  const saleDate = String(
+    (b.saleDate !== undefined ? b.saleDate : dateOnly(existing.sale_date)) || '',
+  ).slice(0, 10)
+  const productId = String((b.productId !== undefined ? b.productId : existing.product_id) || '')
+  const productName = String((b.productName !== undefined ? b.productName : existing.product_name) || '').trim()
+  const variantIdValue = b.variantId !== undefined ? b.variantId : existing.variant_id
+  const variantId = variantIdValue ? String(variantIdValue) : null
+  const variantLabel = String(
+    (b.variantLabel !== undefined ? b.variantLabel : existing.variant_label) || '',
+  ).trim()
   const websitePrice = readAmount(b.websitePrice, 'Website price')
   const actualPriceInput = readAmount(b.actualPrice, 'Actual price')
   const amountPaid = Math.round(Number(b.amountPaid) || 0)
   const customerName = String(b.customerName || '').trim()
   const quantity = readQuantity(b.quantity)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)) throw badRequest('A valid sale date is required.')
+  if (!productId || !productName) throw badRequest('Choose a product.')
   if (!websitePrice) throw badRequest('Website price is required.')
   if (!Number.isFinite(Number(b.amountPaid)) || Number(b.amountPaid) < 0) throw badRequest('Amount paid is required.')
   const actualPrice = actualPriceInput === null ? reverseMarkup(websitePrice) : actualPriceInput
@@ -167,6 +179,7 @@ export function normalizeUpdate(b) {
   const due = balanceDue(websiteTotal, amountPaid)
   if (due > 0 && !customerName) throw badRequest('Add the customer name because this sale has a balance.')
   return {
+    saleDate, productId, productName, variantId, variantLabel,
     websitePrice, actualPrice, quantity, websiteTotal, actualTotal,
     amountPaid, customerName, due,
     profit: amountPaid - actualTotal,

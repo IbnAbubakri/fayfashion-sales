@@ -45,12 +45,29 @@ assert.equal(discounted.actualPrice, 4300, 'actual price override was ignored')
 assert.equal(discounted.profit, 700, 'profit should use the edited actual price')
 assert.equal(discounted.due, 0, 'balance should use the edited website price')
 
+const existingSale = {
+  sale_date: '2026-11-26', product_id: 'old-product', product_name: 'Old product',
+  variant_id: 'old-variant', variant_label: 'Red',
+}
 const partial = normalizeUpdate({
   websitePrice: 5000, actualPrice: 4300, amountPaid: 2500, customerName: 'Ada',
-})
+}, existingSale)
 assert.equal(partial.actualPrice, 4300, 'edit actual price override was ignored')
 assert.equal(partial.due, 2500, 'edit balance should use the edited website price')
 assert.equal(partial.profit, -1800, 'edit profit should use the edited actual price')
+assert.equal(partial.saleDate, '2026-11-26', 'edit should keep the existing date when omitted')
+assert.equal(partial.productId, 'old-product', 'edit should keep the existing product when omitted')
+
+const switched = normalizeUpdate({
+  saleDate: '2026-12-02', productId: 'new-product', productName: 'Selfie Stick',
+  variantId: null, variantLabel: '', websitePrice: 4800, actualPrice: 3800,
+  amountPaid: 5000, customerName: 'Ygmo',
+}, existingSale)
+assert.equal(switched.saleDate, '2026-12-02', 'edited sale date was ignored')
+assert.equal(switched.productId, 'new-product', 'edited product id was ignored')
+assert.equal(switched.productName, 'Selfie Stick', 'edited product name was ignored')
+assert.equal(switched.variantId, null, 'cleared variant was ignored')
+assert.equal(switched.variantLabel, '', 'cleared variant label was ignored')
 
 const fallback = normalizeInsert({
   saleDate: '2026-11-26', productId: 'p1', productName: 'Test product',
@@ -81,7 +98,7 @@ assert.equal(multiple.due, 0, 'balance should use total website price')
 
 const partialMultiple = normalizeUpdate({
   websitePrice: 6500, actualPrice: 5000, quantity: 2, amountPaid: 10000, customerName: 'Ada',
-})
+}, existingSale)
 assert.equal(partialMultiple.due, 3000, 'partial balance should use total price')
 assert.equal(partialMultiple.profit, 0, 'profit should use total cost')
 

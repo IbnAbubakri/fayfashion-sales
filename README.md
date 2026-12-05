@@ -13,7 +13,7 @@ A local sales/profit record book for FayFashionCart. It reads the current live c
 - Outstanding balance total, payment status badges, and payment-status filters
 - Sales stored in Neon Postgres through Vercel serverless APIs (cloud persistence)
 - Local development can still use SQLite via `npm run dev`
-- Edit/delete records, filter by date/product, export CSV
+- Edit the product, date, payment details, or quantity on a record; delete records; filter by date/product; export CSV
 - Password-protected dashboard with a signed, httpOnly session cookie
 - Capital card for each contribution received (₦100,000 goal tracker) and total business money
 

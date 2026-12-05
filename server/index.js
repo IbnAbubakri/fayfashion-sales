@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { balanceDue, formatNaira, lineTotal, normalizeQuantity, paymentLabel, paymentStatus, priceMarkup, reverseMarkup } from '../shared/pricing.js'
 import { checkCredentials, clearSessionCookie, createSessionToken, credentialsConfigured, readSession, sessionCookie } from '../shared/auth.js'
+import { normalizeUpdate } from '../shared/db.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DB_DIR = join(ROOT, 'data')
@@ -312,25 +313,25 @@ async function handleApi(req, res, pathname) {
     const id = Number(pathname.split('/').pop())
     const b = await bodyJson(req)
     if (!id) return send(res, 400, { error: 'Invalid sale id.' })
-    const websitePrice = readPrice(b.websitePrice)
-    const actualPriceInput = readPrice(b.actualPrice)
-    const amountPaid = money(b.amountPaid)
-    const customerName = String(b.customerName || '').trim()
-    const quantity = readQuantity(b.quantity)
-    if (websitePrice === false) return send(res, 400, { error: 'Website price must be a valid amount.' })
-    if (actualPriceInput === false) return send(res, 400, { error: 'Actual price must be a valid amount.' })
-    if (!websitePrice) return send(res, 400, { error: 'Website price is required.' })
-    if (!Number.isFinite(Number(b.amountPaid)) || Number(b.amountPaid) < 0) return send(res, 400, { error: 'Amount paid is required.' })
-    if (quantity === false) return send(res, 400, { error: 'Quantity must be a whole number of at least 1.' })
-    if (balanceDue(lineTotal(websitePrice, quantity), amountPaid) > 0 && !customerName) {
-      return send(res, 400, { error: 'Add the customer name because this sale has a balance.' })
+    const existing = db.prepare('SELECT * FROM sales WHERE id = ?').get(id)
+    if (!existing) return send(res, 404, { error: 'Sale not found.' })
+    let v
+    try {
+      v = normalizeUpdate(b, existing)
+    } catch (err) {
+      return send(res, err.status || 500, { error: String(err?.message || err) })
     }
-    const actualPrice = actualPriceInput === null ? reverseMarkup(websitePrice) : actualPriceInput
     db.prepare(`
       UPDATE sales
-      SET customer_name = ?, amount_paid = ?, website_price = ?, actual_price = ?, profit = ?, quantity = ?, note = ?, updated_at = CURRENT_TIMESTAMP
+      SET sale_date = ?, product_id = ?, product_name = ?, variant_id = ?, variant_label = ?,
+          customer_name = ?, amount_paid = ?, website_price = ?, actual_price = ?,
+          profit = ?, quantity = ?, note = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(customerName, amountPaid, websitePrice, actualPrice, amountPaid - lineTotal(actualPrice, quantity), quantity, String(b.note || ''), id)
+    `).run(
+      v.saleDate, v.productId, v.productName, v.variantId, v.variantLabel,
+      v.customerName, v.amountPaid, v.websitePrice, v.actualPrice,
+      v.profit, v.quantity, v.note, id,
+    )
     return send(res, 200, { sale: publicSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(id)) })
   }
 
