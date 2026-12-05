@@ -112,6 +112,7 @@ function publicProduct(product) {
     source: product.source || '',
     category: product.category || '',
     image: product.image || product.thumbnail || null,
+    thumbnail: product.thumbnail || product.image || null,
     websitePrice,
     actualPrice: reverseMarkup(websitePrice),
     priceText,

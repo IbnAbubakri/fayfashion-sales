@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { balanceDue, businessMoney, lineTotal, normalizeQuantity, paymentStatus, priceMarkup, reverseMarkup } from '../shared/pricing.js'
 import { normalizeCapital, normalizeInsert, normalizeUpdate } from '../shared/db.js'
+import { publicProduct } from '../shared/catalog.js'
 
 const markups = [
   [0, 300], [999, 300],
@@ -56,6 +57,14 @@ const fallback = normalizeInsert({
   websitePrice: 6500, amountPaid: 6500,
 })
 assert.equal(fallback.actualPrice, 5000, 'missing actual price should still reverse markup')
+
+const catalogProduct = publicProduct({
+  id: 'p1', name: 'Test product', price: 5000,
+  image: 'https://example.com/full.jpg', thumbnail: 'https://example.com/thumb.jpg',
+})
+assert.equal(catalogProduct.thumbnail, 'https://example.com/thumb.jpg', 'picker should prefer the thumbnail image')
+assert.equal(publicProduct({ id: 'p2', name: 'No thumb', price: 5000, image: 'https://example.com/full.jpg' }).thumbnail, 'https://example.com/full.jpg', 'picker should fall back to the full image')
+assert.equal(publicProduct({ id: 'p3', name: 'No image', price: 5000 }).thumbnail, null, 'missing images should be null')
 
 assert.equal(normalizeQuantity(undefined), 1, 'missing quantity should default to one')
 assert.equal(normalizeQuantity(2.8), 2, 'quantity should be a whole number')

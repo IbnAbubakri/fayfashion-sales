@@ -131,6 +131,26 @@ function formatDate(value) {
   })
 }
 
+function ProductThumb({ product }) {
+  const [failed, setFailed] = useState(false)
+  const src = product.thumbnail || product.image
+
+  if (!src || failed) {
+    return <span className="picker-thumb picker-thumb-fallback" aria-hidden="true">{initials(product.name)}</span>
+  }
+
+  return (
+    <img
+      className="picker-thumb"
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
 function ProductPicker({ products, selected, onSelect }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -176,8 +196,11 @@ function ProductPicker({ products, selected, onSelect }) {
               key={`${p.source}-${p.id}`}
               onClick={() => { onSelect(p); setOpen(false); setQuery('') }}
             >
-              <span className="picker-name">{p.name}</span>
-              <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
+              <ProductThumb product={p} />
+              <span className="picker-copy">
+                <span className="picker-name">{p.name}</span>
+                <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
+              </span>
             </button>
           ))}
         </div>
