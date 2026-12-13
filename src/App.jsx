@@ -123,6 +123,14 @@ function initials(name) {
   return String(name || 'FF').trim().slice(0, 2).toUpperCase()
 }
 
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+}
+
 function formatDate(value) {
   return new Date(`${String(value).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, {
     day: '2-digit',
@@ -152,7 +160,6 @@ function ProductThumb({ product }) {
 }
 
 function ProductPicker({ products, selected, onSelect }) {
-  const [manualId, setManualId] = useState('')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
@@ -165,23 +172,49 @@ function ProductPicker({ products, selected, onSelect }) {
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
+  const needle = query.trim()
   const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    const list = needle
-      ? products.filter((p) => p.name.toLowerCase().includes(needle) || p.category.toLowerCase().includes(needle))
+    const lower = needle.toLowerCase()
+    const list = lower
+      ? products.filter((p) => `${p.name} ${p.category || ''}`.toLowerCase().includes(lower))
       : products
     return list.slice(0, 60)
-  }, [products, query])
+  }, [products, needle])
+
+  const choose = (product) => {
+    onSelect(product)
+    setOpen(false)
+    setQuery('')
+  }
+
+  const chooseManual = () => {
+    const name = needle
+    if (!name) return
+    choose({
+      id: `manual-${slugify(name) || 'item'}`,
+      name,
+      category: 'Custom product',
+      websitePrice: 0,
+      actualPrice: 0,
+      manual: true,
+    })
+  }
 
   return (
     <div className="picker" ref={boxRef}>
       <div className="input-with-icon">
         <Icon name="search" size={16} />
         <input
-          value={open ? query : selected?.name || manualId || ''}
-          placeholder={products.length ? 'Search product name or category…' : 'Loading catalogue…'}
-          onFocus={() => { setOpen(true); setQuery(''); setManualId('') }}
+          value={open ? query : selected?.name || ''}
+          placeholder={products.length ? 'Search or type a new product…' : 'Type the product name…'}
+          onFocus={() => { setOpen(true); setQuery('') }}
           onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && needle && matches.length === 0) {
+              e.preventDefault()
+              chooseManual()
+            }
+          }}
           aria-label="Search product"
           aria-expanded={open}
           autoComplete="off"
@@ -189,37 +222,42 @@ function ProductPicker({ products, selected, onSelect }) {
       </div>
       {open && (
         <div className="picker-menu" role="listbox">
-          {matches.length === 0 && manualId
-            ? <div className="picker-empty">
-                <span>Product ID: {manualId}</span>
-                <button className="button tiny" onClick={() => { setManualId(''); setOpen(false); }}>Use catalogue product</button>
-              </div>
-            : <div className="picker-empty">No product found</div>}
-          {matches.length > 0 &&
-            <>
-              {matches.map((p) => (
-                <button
-                  type="button"
-                  className="picker-item"
-                  key={`${p.source}-${p.id}`}
-                  onClick={() => { onSelect(p); setOpen(false); setQuery(''); setManualId('') }}
-                >
-                  <ProductThumb product={p} />
-                  <span className="picker-copy">
-                    <span className="picker-name">{p.name}</span>
-                    <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
-                  </span>
-                </button>
-              ))}
-              {manualId && manualId !== '' && (
-                <button className="picker-item" style={{background: 'var(--surface-muted)'}} onClick={() => onSelect({ id: manualId, name: manualId, category: '', websitePrice: 0, actualPrice: 0 })}>
-                  <span className="picker-name">Manual: {manualId}</span>
-                  <span className="picker-meta">Entered product ID</span>
-                </button>
-              )}
-            </>
-          }
-          {!matches.length && !manualId && <div className="picker-empty">No product found</div>}
+          {matches.map((p) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="picker-item"
+              key={`${p.source}-${p.id}`}
+              onClick={() => choose(p)}
+            >
+              <ProductThumb product={p} />
+              <span className="picker-copy">
+                <span className="picker-name">{p.name}</span>
+                <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
+              </span>
+            </button>
+          ))}
+          {needle && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="picker-item picker-item-manual"
+              onClick={chooseManual}
+            >
+              <span className="picker-thumb picker-thumb-fallback" aria-hidden="true">+</span>
+              <span className="picker-copy">
+                <span className="picker-name">Use “{needle}”</span>
+                <span className="picker-meta">
+                  {matches.length ? 'Not on the website? Add it as a custom product.' : 'No website match — add it as a custom product.'}
+                </span>
+              </span>
+            </button>
+          )}
+          {!matches.length && !needle && (
+            <div className="picker-empty">Search the website, or type a product name to add it manually.</div>
+          )}
         </div>
       )}
     </div>
@@ -710,6 +748,9 @@ function Dashboard({ user, onLogout }) {
                   setForm({ ...form, product: p, variantId: '', websitePrice: '', actualPrice: '' })
                 }}
               />
+              {form.product?.manual && (
+                <small className="field-hint custom">Custom product — type its website and actual price below.</small>
+              )}
             </label>
             {form.product?.options?.length > 0 && (
               <label className="variant-field">
