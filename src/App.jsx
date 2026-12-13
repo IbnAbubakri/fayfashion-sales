@@ -152,6 +152,7 @@ function ProductThumb({ product }) {
 }
 
 function ProductPicker({ products, selected, onSelect }) {
+  const [manualId, setManualId] = useState('')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
@@ -177,9 +178,9 @@ function ProductPicker({ products, selected, onSelect }) {
       <div className="input-with-icon">
         <Icon name="search" size={16} />
         <input
-          value={open ? query : selected?.name || ''}
+          value={open ? query : selected?.name || manualId || ''}
           placeholder={products.length ? 'Search product name or category…' : 'Loading catalogue…'}
-          onFocus={() => { setOpen(true); setQuery('') }}
+          onFocus={() => { setOpen(true); setQuery(''); setManualId('') }}
           onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
           aria-label="Search product"
           aria-expanded={open}
@@ -188,21 +189,37 @@ function ProductPicker({ products, selected, onSelect }) {
       </div>
       {open && (
         <div className="picker-menu" role="listbox">
-          {matches.length === 0 && <div className="picker-empty">No product found</div>}
-          {matches.map((p) => (
-            <button
-              type="button"
-              className="picker-item"
-              key={`${p.source}-${p.id}`}
-              onClick={() => { onSelect(p); setOpen(false); setQuery('') }}
-            >
-              <ProductThumb product={p} />
-              <span className="picker-copy">
-                <span className="picker-name">{p.name}</span>
-                <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
-              </span>
-            </button>
-          ))}
+          {matches.length === 0 && manualId
+            ? <div className="picker-empty">
+                <span>Product ID: {manualId}</span>
+                <button className="button tiny" onClick={() => { setManualId(''); setOpen(false); }}>Use catalogue product</button>
+              </div>
+            : <div className="picker-empty">No product found</div>}
+          {matches.length > 0 &&
+            <>
+              {matches.map((p) => (
+                <button
+                  type="button"
+                  className="picker-item"
+                  key={`${p.source}-${p.id}`}
+                  onClick={() => { onSelect(p); setOpen(false); setQuery(''); setManualId('') }}
+                >
+                  <ProductThumb product={p} />
+                  <span className="picker-copy">
+                    <span className="picker-name">{p.name}</span>
+                    <span className="picker-meta">{p.category || p.source} · {p.priceText || formatNaira(p.websitePrice)}</span>
+                  </span>
+                </button>
+              ))}
+              {manualId && manualId !== '' && (
+                <button className="picker-item" style={{background: 'var(--surface-muted)'}} onClick={() => onSelect({ id: manualId, name: manualId, category: '', websitePrice: 0, actualPrice: 0 })}>
+                  <span className="picker-name">Manual: {manualId}</span>
+                  <span className="picker-meta">Entered product ID</span>
+                </button>
+              )}
+            </>
+          }
+          {!matches.length && !manualId && <div className="picker-empty">No product found</div>}
         </div>
       )}
     </div>
@@ -407,7 +424,8 @@ function Dashboard({ user, onLogout }) {
   const submit = async (e) => {
     e.preventDefault()
     setError('')
-    if (!form.product) return setError('Choose a product first.')
+    const hasProduct = form.product && (String(form.product.id) || String(form.product.name))
+    if (!hasProduct) return setError('Choose a product first.')
     if (!form.saleDate) return setError('Choose the sale date.')
     if (!websitePrice) return setError('Enter a website price greater than zero.')
     if (form.actualPrice === '' || Number(form.actualPrice) < 0) return setError('Enter a valid actual/source price.')

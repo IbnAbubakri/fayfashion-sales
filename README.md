@@ -5,6 +5,7 @@ A local sales/profit record book for FayFashionCart. It reads the current live c
 ## Features
 
 - Searchable product dropdown with product thumbnails from the live FayFashionCart catalogue
+- Manual product ID entry: type any product ID or name into the search field; if no catalogue match appears, you can still submit the form by selecting the "Manual: <ID>" option that shows at the bottom of the picker, or by ensuring product, website price, and actual price are filled in
 - Variant-aware pricing when a product has size/colour options
 - Editable website price and actual/source price for discounted customer sales
 - Quantity support so one sale can cover multiple items without recording it twice
