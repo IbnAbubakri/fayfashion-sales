@@ -3,6 +3,7 @@ import { api } from './api'
 import Login from './Login'
 import { balanceDue, businessMoney, formatNaira, lineTotal, normalizeQuantity, paymentLabel, paymentStatus } from '../shared/pricing'
 import BrandLogo from './BrandLogo'
+import { ChatWidget } from './ChatWidget'
 
 const today = new Date().toISOString().slice(0, 10)
 const CAPITAL_GOAL = 100000
@@ -966,6 +967,7 @@ function Dashboard({ user, onLogout }) {
           Prices are read live from fayfashioncart.com.ng and the markup is reversed using the storefront's own price ladder.
         </footer>
       </main>
+      <ChatWidget user={user} />
     </div>
   )
 }
