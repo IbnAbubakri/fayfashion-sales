@@ -1,8 +1,94 @@
 import { readFileSync } from 'node:fs'
+import { priceMarkup, reverseMarkup } from '../shared/pricing.js'
 
-const knowledge = JSON.parse(
+// Bundled snapshot used when the live storefront catalogue cannot be reached.
+const bundledKnowledge = JSON.parse(
   readFileSync(new URL('../knowledge.json', import.meta.url), 'utf8')
 )
+
+const CATEGORY_NAMES = {
+  'back-to-school': 'Back to School',
+  footwear: 'Shoes & Footwear',
+  electronics: 'Electronics',
+  kiddies: "Kids' Gear",
+  'kitchen Appliances': 'Kitchen Appliances',
+  household: 'Household',
+  bag: 'Bags',
+  'fashion item': 'Fashion',
+  underwear: 'Underwear & Nightwear',
+  jewellery: 'Jewellery & Watches',
+  beauty: 'Beauty & Care',
+  'cord lace': 'Cord & Lace',
+}
+
+let liveCache = { data: null, fetchedAt: 0 }
+
+function knowledgeFromFeed(feed) {
+  const products = (feed.products || []).map((p) => {
+    const baseFrom = Number(p.price_from) || Number(p.price) || 0
+    const rawTo = Number(p.price_to) || 0
+    const websitePrice = baseFrom + priceMarkup(baseFrom)
+    const item = {
+      id: String(p.id),
+      name: String(p.name || p.title || 'Untitled'),
+      category: String(p.category || 'General'),
+      websitePrice,
+      actualPrice: reverseMarkup(websitePrice),
+      inStock: !!p.in_stock,
+    }
+    if (rawTo > baseFrom) item.websitePriceTo = rawTo + priceMarkup(rawTo)
+    const tags = Array.isArray(p.tags) ? p.tags.map(String).slice(0, 2) : []
+    if (tags.length) item.tags = tags
+    return item
+  })
+
+  const counts = {}
+  for (const p of products) {
+    for (const tag of p.tags || [p.category]) {
+      const key = String(tag).trim().toLowerCase()
+      if (!key) continue
+      counts[key] = (counts[key] || 0) + 1
+    }
+  }
+  const categories = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([slug, count]) => ({
+      slug,
+      name: CATEGORY_NAMES[slug] || slug.replace(/\b\w/g, (c) => c.toUpperCase()),
+      count,
+    }))
+
+  return {
+    ...bundledKnowledge,
+    syncedAt: feed.synced_at || null,
+    totalProducts: products.length,
+    categories,
+    products,
+  }
+}
+
+async function loadKnowledge() {
+  if (liveCache.data && Date.now() - liveCache.fetchedAt < 10 * 60 * 1000) {
+    return liveCache.data
+  }
+  let data = bundledKnowledge
+  try {
+    const res = await fetch('https://fayfashioncart.vercel.app/products.json', {
+      headers: { 'cache-control': 'no-cache' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const feed = await res.json()
+    if (!Array.isArray(feed.products) || feed.products.length < 100) {
+      throw new Error('Unexpected catalogue feed')
+    }
+    data = knowledgeFromFeed(feed)
+  } catch (err) {
+    console.error('[chat] Live catalogue unavailable; using bundled snapshot', err.message)
+  }
+  liveCache = { data, fetchedAt: Date.now() }
+  return data
+}
 
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'any', 'are', 'ask', 'at', 'be', 'below', 'between', 'buy', 'can',
@@ -166,7 +252,7 @@ function detectCategories(lowerText, tokens) {
   return matched
 }
 
-function buildContext(question) {
+function buildContext(question, knowledge) {
   const lower = question.toLowerCase()
   const tokens = tokenize(question)
   const { minPrice, maxPrice } = parsePriceFilter(lower)
@@ -329,6 +415,7 @@ export default async function handler(req, res) {
   }
 
   const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
+  const knowledge = await loadKnowledge()
   const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices.
 
 === Core rules (never violate these) ===
@@ -355,7 +442,7 @@ export default async function handler(req, res) {
 - Keep replies professional, concise, and helpful; use ₦ for money.
 
 === Grounded data ===
-${buildContext(lastQuestion)}`
+${buildContext(lastQuestion, knowledge)}`
 
   try {
     const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
