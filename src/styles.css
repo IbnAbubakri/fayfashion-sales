@@ -922,10 +922,11 @@ tfoot td {
 
 .chat-panel {
   position: absolute; bottom: 72px; right: 0;
-  width: 340px; height: 480px; background: var(--surface);
+  width: min(340px, calc(100vw - 32px)); height: min(480px, calc(100dvh - 120px));
+  background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: 16px;
   box-shadow: 0 10px 40px rgba(0, 0, 0, .18);
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; overflow: hidden;
   animation: chatSlide .2s ease;
 }
 @keyframes chatSlide { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
@@ -992,8 +993,17 @@ tfoot td {
 .chat-send:disabled { opacity: .6; cursor: not-allowed; }
 .chat-send svg { flex: 0 0 16px; }
 
-/* Hide widget on very small screens */
-@media (max-width: 420px) {
-  .chat-panel { width: calc(100vw - 32px); right: 16px; left: 16px; bottom: 72px; }
-  .chat-widget { bottom: 16px; right: 16px; }
+@media (max-width: 480px) {
+  .chat-widget {
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .chat-panel {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+    width: auto;
+    height: min(520px, calc(100dvh - 120px));
+  }
 }
