@@ -479,7 +479,7 @@ ${text}`
         model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b',
         messages: [{ role: 'system', content: systemPrompt }, ...messages],
         temperature: 0.2,
-        max_tokens: 4096,
+        max_tokens: 2048,
       }),
     })
 
