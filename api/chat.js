@@ -36,6 +36,8 @@ function knowledgeFromFeed(feed) {
       actualPrice: reverseMarkup(websitePrice),
       inStock: !!p.in_stock,
     }
+    const image = String(p.thumbnail || p.image || '').trim()
+    if (/^https?:\/\//i.test(image)) item.image = image
     if (rawTo > baseFrom) item.websitePriceTo = rawTo + priceMarkup(rawTo)
     const tags = Array.isArray(p.tags) ? p.tags.map(String).slice(0, 2) : []
     if (tags.length) item.tags = tags
@@ -274,16 +276,19 @@ function buildContext(question, knowledge) {
     const faq = Object.entries(knowledge.faq || {})
       .map(([k, v]) => `- ${k}: ${v}`)
       .join('\n')
-    return [
-      `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
-      'PRODUCT LIST: omitted — this is a policy/workflow question; answer from the rules and FAQ below.',
-      '',
-      `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
-      `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
-      '',
-      'DASHBOARD FAQ:',
-      faq,
-    ].join('\n')
+    return {
+      text: [
+        `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
+        'PRODUCT LIST: omitted — this is a policy/workflow question; answer from the rules and FAQ below.',
+        '',
+        `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
+        `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
+        '',
+        'DASHBOARD FAQ:',
+        faq,
+      ].join('\n'),
+      cards: [],
+    }
   }
 
   const products = knowledge.products || []
@@ -369,24 +374,41 @@ function buildContext(question, knowledge) {
     .map(([k, v]) => `- ${k}: ${v}`)
     .join('\n')
 
-  return [
-    `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
-    `CATEGORIES (product counts): ${categorySummary}`,
-    filters.length ? `ACTIVE FILTERS: ${filters.join('; ')}` : '',
-    hasKeywords
-      ? `MATCHING PRODUCTS: ${pool.length}; ranked by relevance to the exact item asked. Lead with the [BEST MATCH] line.`
-      : `MATCHING PRODUCTS: ${pool.length} (showing the most relevant ${Math.min(18, pool.length)} below; website price = customer price, actual price = supplier/cost price):`,
-    !hasKeywords && tokens.length ? 'NOTE: No exact product-name match; these are the closest available matches.' : '',
-    selected || '(no products match these filters)',
-    '',
-    `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
-    `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
-    '',
-    'DASHBOARD FAQ:',
-    faq,
-  ]
-    .filter(Boolean)
-    .join('\n')
+  const cards = ranked
+    .filter(({ p }) => p.inStock !== false && p.image)
+    .slice(0, 4)
+    .map(({ p }) => ({
+      id: p.id,
+      name: p.name,
+      price: p.websitePrice,
+      ...(p.websitePriceTo ? { priceTo: p.websitePriceTo } : {}),
+      actualPrice: p.actualPrice,
+      image: p.image,
+      inStock: true,
+    }))
+
+  return {
+    text: [
+      `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
+      `CATEGORIES (product counts): ${categorySummary}`,
+      filters.length ? `ACTIVE FILTERS: ${filters.join('; ')}` : '',
+      hasKeywords
+        ? `MATCHING PRODUCTS: ${pool.length}; ranked by relevance to the exact item asked. Lead with the [BEST MATCH] line.`
+        : `MATCHING PRODUCTS: ${pool.length} (showing the most relevant ${Math.min(18, pool.length)} below; website price = customer price, actual price = supplier/cost price):`,
+      !hasKeywords && tokens.length ? 'NOTE: No exact product-name match; these are the closest available matches.' : '',
+      selected || '(no products match these filters)',
+      cards.length ? `PHOTO CARDS SHOWN: ${cards.map((c) => c.name).join('; ')}` : '',
+      '',
+      `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
+      `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
+      '',
+      'DASHBOARD FAQ:',
+      faq,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    cards,
+  }
 }
 
 export default async function handler(req, res) {
@@ -416,6 +438,7 @@ export default async function handler(req, res) {
 
   const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
   const knowledge = await loadKnowledge()
+  const { text, cards } = buildContext(lastQuestion, knowledge)
   const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices.
 
 === Core rules (never violate these) ===
@@ -440,9 +463,10 @@ export default async function handler(req, res) {
 - For an exact item lookup ("How much is X?", "price of X"), ALWAYS lead with the [BEST MATCH] line's exact name, ID, website price, actual price and stock status. Never print the literal "[BEST MATCH]" label in your reply.
 - For product/price questions, use ACTIVE FILTERS and MATCHING PRODUCTS count, then cite up to 5 matching items with ID and both prices.
 - Keep replies professional, concise, and helpful; use ₦ for money.
+- The chat UI displays photo cards with the in-stock items listed under "PHOTO CARDS SHOWN" (with their real catalogue photos and prices). When they fit the question, say "I've shown a few available options below" once; never paste image URLs, describe photos you cannot see, or claim a photo is shown for an out-of-stock item.
 
 === Grounded data ===
-${buildContext(lastQuestion, knowledge)}`
+${text}`
 
   try {
     const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -476,7 +500,7 @@ ${buildContext(lastQuestion, knowledge)}`
       console.error('[chat] Empty reply from NVIDIA', data.choices?.[0]?.finish_reason)
       return res.status(502).json({ error: 'I could not generate a reply. Please try again.' })
     }
-    return res.status(200).json({ reply })
+    return res.status(200).json({ reply, products: cards })
   } catch (err) {
     console.error('[chat] Unexpected error', err)
     return res.status(500).json({ error: 'Chat service error. Please try again later.' })

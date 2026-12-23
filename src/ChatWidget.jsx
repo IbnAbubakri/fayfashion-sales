@@ -1,5 +1,30 @@
 import { useState, useRef, useEffect } from 'react'
 
+function formatPrice(n) {
+  return '₦' + Number(n || 0).toLocaleString()
+}
+
+function ProductCard({ product }) {
+  const [imageError, setImageError] = useState(false)
+  return (
+    <div className="chat-product-card" title={product.name}>
+      <div className="chat-product-img">
+        {product.image && !imageError ? (
+          <img src={product.image} alt="" loading="lazy" onError={() => setImageError(true)} />
+        ) : (
+          <span className="chat-product-noimg">No photo</span>
+        )}
+      </div>
+      <span className="chat-product-name">{product.name}</span>
+      <span className="chat-product-price">{formatPrice(product.price)}</span>
+      {product.actualPrice != null && (
+        <span className="chat-product-cost">cost {formatPrice(product.actualPrice)}</span>
+      )}
+      <span className="chat-product-id">{product.id}</span>
+    </div>
+  )
+}
+
 function Icon({ name, size = 18 }) {
   const icons = {
     chat: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
@@ -52,7 +77,10 @@ export function ChatWidget({ user }) {
       const reply = res.ok
         ? data.reply || 'I could not generate a reply.'
         : data.error || 'The chat service is unavailable. Please try again later.'
-      setMessages((m) => [...m, { role: 'assistant', content: reply }])
+      setMessages((m) => [
+        ...m,
+        { role: 'assistant', content: reply, products: Array.isArray(data.products) ? data.products : [] },
+      ])
     } catch (err) {
       setMessages((m) => [
         ...m,
@@ -88,6 +116,13 @@ export function ChatWidget({ user }) {
             {messages.map((m, i) => (
               <div key={i} className={`chat-message ${m.role}`}>
                 <span className="chat-bubble">{m.content}</span>
+                {m.products?.length > 0 && (
+                  <div className="chat-products">
+                    {m.products.map((p) => (
+                      <ProductCard key={p.id} product={p} />
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {sending && (
