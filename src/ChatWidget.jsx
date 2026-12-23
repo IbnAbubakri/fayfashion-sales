@@ -30,18 +30,28 @@ export function ChatWidget({ user }) {
     e.preventDefault()
     if (!input.trim() || sending) return
     const userMsg = input.trim()
+    const nextMessages = [...messages, { role: 'user', content: userMsg }]
+    setMessages(nextMessages)
     setInput('')
     setSending(true)
-    setMessages((m) => [...m, { role: 'user', content: userMsg }])
 
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: userMsg }] }),
+        body: JSON.stringify({
+          messages: nextMessages.slice(-12).map(({ role, content }) => ({ role, content })),
+        }),
       })
-      const data = await res.json()
-      const reply = data.reply || 'I could not generate a reply.'
+      let data = {}
+      try {
+        data = await res.json()
+      } catch {
+        // Ignore non-JSON error bodies
+      }
+      const reply = res.ok
+        ? data.reply || 'I could not generate a reply.'
+        : data.error || 'The chat service is unavailable. Please try again later.'
       setMessages((m) => [...m, { role: 'assistant', content: reply }])
     } catch (err) {
       setMessages((m) => [
