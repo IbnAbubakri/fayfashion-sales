@@ -4,6 +4,52 @@ const knowledge = JSON.parse(
   readFileSync(new URL('../knowledge.json', import.meta.url), 'utf8')
 )
 
+const STOPWORDS = new Set([
+  'a', 'an', 'and', 'any', 'are', 'ask', 'at', 'be', 'below', 'between', 'buy', 'can',
+  'cheap', 'cheaper', 'do', 'does', 'for', 'from', 'get', 'give', 'have', 'how', 'i',
+  'in', 'is', 'it', 'like', 'list', 'look', 'me', 'much', 'my', 'need', 'of', 'on',
+  'or', 'please', 'price', 'prices', 'product', 'products', 'show', 'some', 'sold',
+  'stock', 'tell', 'the', 'there', 'to', 'under', 'up', 'want', 'what', 'which',
+  'with', 'would', 'you', 'your', 'naira', 'ngn', 'over', 'above', 'least', 'most',
+  'expensive', 'affordable', 'budget', 'available', 'item', 'items', 'find',
+  'catalog', 'catalogue', 'many', 'sell', 'variety', 'types', 'type', 'range',
+])
+
+const CATEGORY_SYNONYMS = {
+  'back-to-school': ['school', 'stationery', 'lunch', 'pencil', 'back to school'],
+  footwear: ['shoe', 'shoes', 'sneaker', 'sneakers', 'slipper', 'slippers', 'sandal', 'sandals', 'heel', 'heels', 'footwear', 'boot', 'boots'],
+  electronics: ['electronic', 'phone', 'charger', 'headset', 'speaker', 'dryer', 'straightner', 'straightener', 'iron', 'hair', 'gadget', 'blender'],
+  kiddies: ['kid', 'kids', 'baby', 'children', 'toddler', 'toy', 'toys', 'kiddies'],
+  'kitchen Appliances': ['kitchen', 'cook', 'cooking', 'appliance', 'appliances', 'airfryer', 'air fryer', 'fryer', 'microwave', 'juicer', 'mixer', 'blender', 'cooker', 'kettle', 'food warmer'],
+  household: ['home', 'house', 'cleaning', 'storage', 'decor', 'bath', 'household', 'organizer', 'rack', 'curtain', 'bedding'],
+  bag: ['bag', 'bags', 'tote', 'backpack', 'handbag', 'purse', 'wallet', 'lunch bag'],
+  'fashion item': ['fashion', 'clothing', 'clothes', 'dress', 'shirt', 'trouser', 'jean', 'jeans', 'lace', 'wear', 'outfit', 'jacket', 'brooch', 'pin'],
+  underwear: ['underwear', 'bra', 'bralet', 'lingerie', 'shapewear', 'sleepwear', 'nightwear', 'panty', 'boxer'],
+  jewellery: ['jewelry', 'jewellery', 'watch', 'watches', 'earring', 'earrings', 'chain', 'necklace', 'bracelet', 'ring'],
+  beauty: ['beauty', 'perfume', 'lotion', 'soap', 'cream', 'makeup', 'grooming', 'skincare', 'wax', 'oil'],
+  'cord lace': ['cord', 'lace', 'cord lace'],
+}
+
+const SPELLING = {
+  straightner: 'straightener',
+  airfryer: 'air fryer',
+  handdryer: 'hand dryer',
+  dryers: 'dryer',
+  blenders: 'blender',
+  shoes: 'shoe',
+  bags: 'bag',
+  racks: 'rack',
+  umbrellas: 'umbrella',
+  irons: 'iron',
+  clocks: 'clock',
+  mirrors: 'mirror',
+  bottles: 'bottle',
+  towels: 'towel',
+  brushes: 'brush',
+  glasses: 'glass',
+  chargers: 'charger',
+}
+
 async function parseBody(req) {
   // Vercel Node.js serverless functions pre-parse the body into req.body.
   // Support raw streams and Web Request objects too, so the route works in any runtime.
@@ -31,48 +77,230 @@ function normalizeMessages(messages) {
     .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 2000) }))
 }
 
-function buildContext(question) {
-  const tokens = question
+function parseAmount(raw) {
+  const cleaned = String(raw).toLowerCase().replace(/,/g, '').trim()
+  const match = cleaned.match(/^(\d+(?:\.\d+)?)\s*(k|m)?$/)
+  if (!match) return null
+  let n = Number(match[1])
+  if (match[2] === 'k') n *= 1000
+  if (match[2] === 'm') n *= 1000000
+  return Math.round(n)
+}
+
+function parsePriceFilter(text) {
+  const num = '(\\d[\\d,]*(?:\\.\\d+)?\\s*[km]?)'
+  let minPrice = null
+  let maxPrice = null
+
+  const between = text.match(new RegExp(`between\\s+(?:₦|naira\\s*)?${num}\\s*(?:and|to|-)\\s*(?:₦|naira\\s*)?${num}`, 'i'))
+  if (between) {
+    const a = parseAmount(between[1])
+    const b = parseAmount(between[2])
+    if (a !== null && b !== null) {
+      minPrice = Math.min(a, b)
+      maxPrice = Math.max(a, b)
+      return { minPrice, maxPrice }
+    }
+  }
+
+  const max = text.match(new RegExp(`(?:under|below|less than|cheaper than|up to|within|max(?:imum)?|budget of|not more than)\\s*(?:₦|naira\\s*)?${num}`, 'i'))
+  if (max) maxPrice = parseAmount(max[1])
+
+  const min = text.match(new RegExp(`(?:over|above|more than|at least|min(?:imum)?)\\s*(?:₦|naira\\s*)?${num}`, 'i'))
+  if (min) minPrice = parseAmount(min[1])
+
+  return { minPrice, maxPrice }
+}
+
+function tokenize(text) {
+  return String(text)
     .toLowerCase()
-    .split(/[^a-z0-9₦]+/i)
-    .filter((t) => t.length >= 3)
+    .replace(/[₦$]/g, ' ')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .map((t) => SPELLING[t] || t)
+    .filter((t) => t.length >= 3 && !STOPWORDS.has(t))
+    .map((t) => (t.length > 4 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t))
+}
 
-  const products = (knowledge.products || []).map((p) => ({
-    id: p.id,
-    name: p.name,
-    category: p.category,
-    websitePrice: p.websitePrice,
-    actualPrice: p.actualPrice,
-    inStock: p.inStock,
-  }))
+function editDistanceAtMostOne(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  let j = 0
+  let edits = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++
+      j++
+      continue
+    }
+    if (++edits > 1) return false
+    if (a.length > b.length) i++
+    else if (b.length > a.length) j++
+    else { i++; j++ }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1
+}
 
-  const scored = products
-    .map((p) => {
-      const haystack = `${p.name} ${p.category} ${p.id}`.toLowerCase()
-      return { p, score: tokens.reduce((n, t) => n + (haystack.includes(t) ? 1 : 0), 0) }
+function tokenScore(needle, token) {
+  if (needle === token) return 3
+  if (token.startsWith(needle) || needle.startsWith(token)) return 2
+  if (token.includes(needle) || needle.includes(token)) return 1
+  if (token.length >= 6 && needle.length >= 6 && editDistanceAtMostOne(token, needle)) return 1
+  return 0
+}
+
+function detectCategories(lowerText, tokens) {
+  const matched = new Set()
+  const compact = lowerText.replace(/[^a-z0-9\s]/g, ' ')
+  for (const [slug, synonyms] of Object.entries(CATEGORY_SYNONYMS)) {
+    for (const word of [slug.replace(/-/g, ' '), ...synonyms]) {
+      const stem = word.replace(/s$/, '')
+      const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (new RegExp(`\\b${escaped}\\w*\\b`).test(compact) || tokens.some((t) => t === stem)) {
+        matched.add(slug)
+        break
+      }
+    }
+  }
+  return matched
+}
+
+function buildContext(question) {
+  const lower = question.toLowerCase()
+  const tokens = tokenize(question)
+  const { minPrice, maxPrice } = parsePriceFilter(lower)
+  const categories = detectCategories(lower, tokens)
+  const wantsInStock = /\b(in stock|available|buy now|in-stock)\b/.test(lower)
+  const wantsOutOfStock = /\b(out of stock|sold out)\b/.test(lower)
+  const cheapest = /\b(cheapest|lowest|most affordable|budget)\b/.test(lower)
+  const priciest = /\b(most expensive|highest|premium)\b/.test(lower)
+  const wantsOptions = /\b(variant|colour|color|size|option)\b/.test(lower)
+  const isPolicy =
+    /\b(how do i|how to|steps|guide|delivery|return|refund|payment|bulk|contact|whatsapp|warranty|capital|export|sign in|login|password|record a sale|profit|balance|status rule)\b/.test(lower) &&
+    !/\b(price of|cost of|how much is|show me|which product|under ₦|below ₦|between ₦)\b/.test(lower)
+
+  if (isPolicy) {
+    const ladder = (knowledge.markupLadder?.ranges || [])
+      .map((r) => `${r.basePrice} → ${r.markup}`)
+      .join('; ')
+    const capital = knowledge.capitalGoal || {}
+    const faq = Object.entries(knowledge.faq || {})
+      .map(([k, v]) => `- ${k}: ${v}`)
+      .join('\n')
+    return [
+      `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
+      'PRODUCT LIST: omitted — this is a policy/workflow question; answer from the rules and FAQ below.',
+      '',
+      `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
+      `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
+      '',
+      'DASHBOARD FAQ:',
+      faq,
+    ].join('\n')
+  }
+
+  const products = knowledge.products || []
+  const priceStockOk = (p) => {
+    if (minPrice !== null && p.websitePrice < minPrice) return false
+    if (maxPrice !== null && p.websitePrice > maxPrice) return false
+    if (wantsInStock && !p.inStock) return false
+    if (wantsOutOfStock && p.inStock) return false
+    return true
+  }
+  const catMatch = (p) => {
+    if (!categories.size) return true
+    const hay = `${p.category} ${(p.tags || []).join(' ')}`.toLowerCase().replace(/-/g, ' ')
+    return [...categories].some((c) => hay.includes(c.toLowerCase().replace(/-/g, ' ')))
+  }
+
+  const tokenHits = new Set()
+  const scored = products.filter(priceStockOk).map((p) => {
+    const nameTokens = tokenize(p.name)
+    const catTokens = tokenize(`${p.category} ${(p.tags || []).join(' ')}`)
+    const extraTokens = tokenize(`${p.description || ''} ${(p.options || []).join(' ')}`)
+    let score = 0
+    for (const q of tokens) {
+      const nameHit = 4 * Math.max(0, ...nameTokens.map((t) => tokenScore(q, t)))
+      const catHit = 2 * Math.max(0, ...catTokens.map((t) => tokenScore(q, t)))
+      const extraHit = extraTokens.length ? Math.max(0, ...extraTokens.map((t) => tokenScore(q, t))) : 0
+      if (nameHit || catHit || extraHit) tokenHits.add(q)
+      score += nameHit + catHit + extraHit
+    }
+    if (tokens.length >= 2 && tokens.every((q) => p.name.toLowerCase().includes(q))) score += 10
+    return { p, score, catBoost: catMatch(p) ? 3 : 0 }
+  })
+
+  const hasKeywords = scored.some((x) => x.score >= 4) && tokens.every((t) => tokenHits.has(t))
+  const browseByCategory = categories.size > 0 && (cheapest || priciest || !hasKeywords)
+  const pool = browseByCategory
+    ? scored.filter((x) => x.catBoost > 0)
+    : hasKeywords
+      ? scored.filter((x) => x.score >= 4)
+      : scored
+
+  let ranked
+  if (cheapest) ranked = [...pool].sort((a, b) => a.p.websitePrice - b.p.websitePrice)
+  else if (priciest) ranked = [...pool].sort((a, b) => b.p.websitePrice - a.p.websitePrice)
+  else ranked = [...pool].sort((a, b) => b.score + b.catBoost - (a.score + a.catBoost) || Number(b.p.inStock) - Number(a.p.inStock))
+
+  const selected = ranked
+    .slice(0, 18)
+    .map(({ p }, i) => {
+      const price = p.websitePriceTo
+        ? `₦${p.websitePrice.toLocaleString()}–₦${p.websitePriceTo.toLocaleString()}`
+        : `₦${p.websitePrice.toLocaleString()}`
+      const parts = [
+        p.name,
+        `website ${price}`,
+        `actual ₦${p.actualPrice.toLocaleString()}`,
+        p.inStock ? 'in stock' : 'OUT OF STOCK',
+        p.id,
+      ]
+      if (wantsOptions && p.options?.length) parts.push(`options: ${p.options.slice(0, 5).join(', ')}`)
+      return `${i === 0 && hasKeywords ? '- [BEST MATCH] ' : '- '}${parts.join(' | ')}`
     })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .join('\n')
 
-  const selected = (scored.length ? scored.map((x) => x.p) : products).slice(0, 15)
+  const filters = [
+    minPrice !== null ? `min website ₦${minPrice.toLocaleString()}` : '',
+    maxPrice !== null ? `max website ₦${maxPrice.toLocaleString()}` : '',
+    browseByCategory && categories.size ? `categories: ${[...categories].join(', ')}` : '',
+    wantsInStock ? 'in stock only' : '',
+    wantsOutOfStock ? 'out of stock only' : '',
+  ].filter(Boolean)
+
+  const categorySummary = (knowledge.categories || [])
+    .map((c) => `${c.name} (${c.count})`)
+    .join(', ')
+
+  const ladder = (knowledge.markupLadder?.ranges || [])
+    .map((r) => `${r.basePrice} → ${r.markup}`)
+    .join('; ')
+  const capital = knowledge.capitalGoal || {}
   const faq = Object.entries(knowledge.faq || {})
+    .filter(([key]) => ['delivery', 'payment', 'bulkDiscount', 'manualProduct', 'salesDashboard'].includes(key))
     .map(([k, v]) => `- ${k}: ${v}`)
     .join('\n')
-  const ladder = Object.entries(knowledge.markupLadder || {})
-    .map(([k, v]) => `- ${k}: ${v}`)
-    .join('\n')
-  const capital = knowledge.capitalGoal
-    ? JSON.stringify(knowledge.capitalGoal)
-    : ''
 
   return [
-    `Catalogue (prices in ₦):\n${JSON.stringify(selected)}`,
-    faq ? `FAQ:\n${faq}` : '',
-    ladder ? `Markup ladder:\n${ladder}` : '',
-    capital ? `Capital goal: ${capital}` : '',
+    `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
+    `CATEGORIES (product counts): ${categorySummary}`,
+    filters.length ? `ACTIVE FILTERS: ${filters.join('; ')}` : '',
+    hasKeywords
+      ? `MATCHING PRODUCTS: ${pool.length}; ranked by relevance to the exact item asked. Lead with the [BEST MATCH] line.`
+      : `MATCHING PRODUCTS: ${pool.length} (showing the most relevant ${Math.min(18, pool.length)} below; website price = customer price, actual price = supplier/cost price):`,
+    !hasKeywords && tokens.length ? 'NOTE: No exact product-name match; these are the closest available matches.' : '',
+    selected || '(no products match these filters)',
+    '',
+    `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
+    `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
+    '',
+    'DASHBOARD FAQ:',
+    faq,
   ]
     .filter(Boolean)
-    .join('\n\n')
+    .join('\n')
 }
 
 export default async function handler(req, res) {
@@ -101,30 +329,33 @@ export default async function handler(req, res) {
   }
 
   const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
-  const systemPrompt = `You are the FayFashionCart sales admin assistant. Help the user record sales, check capital progress, export CSV, understand profit = amount_paid − actual_total, and navigate the dashboard.
+  const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices.
 
 === Core rules (never violate these) ===
-- Profit = amount_paid − actual_total (per-item, multiplied by quantity).
-- Balance = max(0, website_total − amount_paid).
+- Profit = amount_paid − actual_total (per-item: actual_total = actual_price × quantity).
+- website_total = website_price × quantity; Balance = max(0, website_total − amount_paid).
 - Status: Paid if amount_paid ≥ website_total; Partial if 0 < amount_paid < website_total; Unpaid if amount_paid = 0.
-- Capital goal: ₦100,000 total, ₦10,000 weekly for 10 weeks. Business money = capital + all-time profit.
-- Recorded sales use per-item pricing: website_total = website_price × quantity, actual_total = actual_price × quantity.
-- Customer name is required when a balance remains.
+- Customer name is required whenever a balance remains (> ₦0).
+- Capital goal: ₦100,000 total (₦10,000 weekly × 10 weeks). Business money = capital + all-time profit. Capital is never counted as sales profit.
+- Per-item prices are auto-filled from the catalog using the markup ladder, and can be overridden for customer discounts. Prices in the grounded data are in ₦.
+- If a product is not in the catalogue, the admin can still record it with "Manual: <ID>" by entering the product name/ID, website price and actual price manually.
+
+=== Dashboard workflows ===
+- Sign in: admin username + password; session lasts 12 hours in an HttpOnly cookie. Sign out clears the session.
+- Record a sale: Record Sale → search the product (or type any ID/name for manual entry) → pick a variant if offered → confirm website price, actual price, quantity and amount paid → customer name required if balance > 0 → Save.
+- Edit or delete: open a sale in the table to change product, date, payment details or quantity, or delete it.
+- Capital: add each ₦10,000 contribution as its own dated capital entry with source and optional note; entries can be edited or deleted.
+- Export CSV: includes customer names and outstanding balances. Filter by date, product or payment status first if needed.
+- Troubleshooting "sale won't save": check sign-in (401 gating), valid numeric prices, integer quantity ≥ 1, customer name when balance > 0, or use manual entry if the product is absent.
+
+=== Strict rules ===
+- Quote prices ONLY from the grounded catalogue below (do not invent products or prices). Distinguish website price from actual price clearly.
+- For an exact item lookup ("How much is X?", "price of X"), ALWAYS lead with the [BEST MATCH] line's exact name, ID, website price, actual price and stock status. Never print the literal "[BEST MATCH]" label in your reply.
+- For product/price questions, use ACTIVE FILTERS and MATCHING PRODUCTS count, then cite up to 5 matching items with ID and both prices.
+- Keep replies professional, concise, and helpful; use ₦ for money.
 
 === Grounded data ===
-${buildContext(lastQuestion)}
-- If the product is not in the catalogue, the user can still record it by typing the product ID/name and filling in website price + actual price manually.
-
-=== Capital-related queries ===
-- Show progress: (total capital received / 100000) × 100, capped at 100%.
-- "Add ₦10,000 capital" → guide to the capital form, ask for date and source.
-
-=== Error-troubleshooting ===
-- "Sale won't save" → check: user is authenticated (401 gating), product exists in catalogue (or manual ID is used), prices are valid numbers, quantity is integer ≥ 1, customer name is provided if balance > 0.
-- "Profit looks wrong" → verify actual_price and quantity.
-
-=== Tone ===
-Professional, concise, helpful. Use Naira format (₦) when mentioning prices. If the user asks about recording a sale, politely walk them through the form or redirect them to the "Record sale" page.`
+${buildContext(lastQuestion)}`
 
   try {
     const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -137,7 +368,7 @@ Professional, concise, helpful. Use Naira format (₦) when mentioning prices. I
         model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b',
         messages: [{ role: 'system', content: systemPrompt }, ...messages],
         temperature: 0.2,
-        max_tokens: 1536,
+        max_tokens: 4096,
       }),
     })
 
