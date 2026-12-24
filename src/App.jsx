@@ -575,7 +575,7 @@ function Dashboard({ user, onLogout }) {
         <header className="topbar">
           <div className="page-heading">
             <p className="eyebrow">PRIVATE WORKSPACE</p>
-            <h1>Sales Book</h1>
+            <h1>FayFashionCart Sales</h1>
             <p>Record daily sales, supplier cost, and profit in one secure place.</p>
           </div>
           <div className="top-actions">

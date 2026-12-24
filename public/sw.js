@@ -1,4 +1,4 @@
-// Offline-capable app shell for the FayFashionCart Sales Book PWA.
+// Offline-capable app shell for the FayFashionCart Sales PWA.
 // API routes (auth, sales, capital, chat, export) are never cached.
 const CACHE = 'ffc-sales-v1'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png']

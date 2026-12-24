@@ -1,6 +1,6 @@
 {
-  "name": "FayFashionCart Sales Book",
-  "short_name": "Sales Book",
+  "name": "FayFashionCart Sales",
+  "short_name": "FayFashionCart Sales",
   "description": "FayFashionCart sales, profit, capital and unpaid-customer record book.",
   "start_url": "/",
   "scope": "/",

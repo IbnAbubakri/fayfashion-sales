@@ -84,7 +84,7 @@ export default function Login({ onSuccess }) {
           <li><span><Icon name="shield" size={15} /></span>Private, session-protected access</li>
         </ul>
 
-        <p className="auth-brand-foot">FayFashionCart · Sales Book</p>
+        <p className="auth-brand-foot">FayFashionCart Sales</p>
       </section>
 
       <section className="auth-panel">
