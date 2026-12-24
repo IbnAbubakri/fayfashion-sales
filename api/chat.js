@@ -468,40 +468,72 @@ export default async function handler(req, res) {
 === Grounded data ===
 ${text}`
 
-  try {
+  const model = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b'
+  const requestBody = (maxTokens, disableThinking = false) => ({
+    model,
+    messages: [{ role: 'system', content: systemPrompt }, ...messages],
+    temperature: 0.2,
+    top_p: 0.95,
+    max_tokens: maxTokens,
+    ...(disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+  })
+
+  async function callModel(maxTokens, disableThinking) {
     const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b',
-        messages: [{ role: 'system', content: systemPrompt }, ...messages],
-        temperature: 0.2,
-        max_tokens: 2048,
-      }),
+      body: JSON.stringify(requestBody(maxTokens, disableThinking)),
+      signal: AbortSignal.timeout(25000),
     })
 
     if (!nvidiaRes.ok) {
-      const detail = await nvidiaRes.text()
-      console.error('[chat] NVIDIA API error', nvidiaRes.status, detail)
-      const error =
-        nvidiaRes.status === 401 || nvidiaRes.status === 403
-          ? 'Chat authentication failed — check NVIDIA_API_KEY.'
-          : 'Chat service is temporarily unavailable. Please try again shortly.'
-      return res.status(502).json({ error })
+      const detail = await nvidiaRes.text().catch(() => '')
+      const err = new Error(`NVIDIA ${nvidiaRes.status}`)
+      err.status = nvidiaRes.status
+      err.detail = detail
+      throw err
     }
 
     const data = await nvidiaRes.json()
     const msg = data.choices?.[0]?.message || {}
     const reply = (msg.content || '').trim()
+    return { reply, finishReason: data.choices?.[0]?.finish_reason, msg }
+  }
+
+  try {
+    // First attempt: normal reply budget. Some models emit reasoning first; if the
+    // answer is empty we retry once with thinking disabled so tokens go to content.
+    let result = await callModel(700, false)
+    if (!result.reply) {
+      console.warn('[chat] Empty content, retrying with thinking disabled', {
+        finishReason: result.finishReason,
+        hasReasoning: !!(result.msg?.reasoning_content || result.msg?.reasoning),
+      })
+      result = await callModel(900, true)
+    }
+
+    const reply = (result.reply || '').trim()
     if (!reply) {
-      console.error('[chat] Empty reply from NVIDIA', data.choices?.[0]?.finish_reason)
+      console.error('[chat] Empty reply from NVIDIA', result.finishReason)
       return res.status(502).json({ error: 'I could not generate a reply. Please try again.' })
     }
     return res.status(200).json({ reply, products: cards })
   } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      console.error('[chat] NVIDIA request timed out')
+      return res.status(504).json({ error: 'The chat is taking too long to respond. Please try again.' })
+    }
+    if (err?.status) {
+      console.error('[chat] NVIDIA API error', err.status, err.detail)
+      const error =
+        err.status === 401 || err.status === 403
+          ? 'Chat authentication failed — check NVIDIA_API_KEY.'
+          : 'Chat service is temporarily unavailable. Please try again shortly.'
+      return res.status(502).json({ error })
+    }
     console.error('[chat] Unexpected error', err)
     return res.status(500).json({ error: 'Chat service error. Please try again later.' })
   }
