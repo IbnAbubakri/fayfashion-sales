@@ -1,0 +1,38 @@
+{
+  "name": "FayFashionCart Sales Book",
+  "short_name": "Sales Book",
+  "description": "FayFashionCart sales, profit, capital and unpaid-customer record book.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f4ef",
+  "theme_color": "#103825",
+  "lang": "en-NG",
+  "dir": "ltr",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Record Sale", "short_name": "Record", "url": "/#record-form" },
+    { "name": "Records", "short_name": "Records", "url": "/#records" }
+  ]
+}

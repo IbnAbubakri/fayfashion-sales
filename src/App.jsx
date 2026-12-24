@@ -4,6 +4,7 @@ import Login from './Login'
 import { balanceDue, businessMoney, formatNaira, lineTotal, normalizeQuantity, paymentLabel, paymentStatus } from '../shared/pricing'
 import BrandLogo from './BrandLogo'
 import { ChatWidget } from './ChatWidget'
+import { InstallAppButton } from './InstallAppButton'
 
 const today = new Date().toISOString().slice(0, 10)
 const CAPITAL_GOAL = 100000
@@ -578,6 +579,7 @@ function Dashboard({ user, onLogout }) {
             <p>Record daily sales, supplier cost, and profit in one secure place.</p>
           </div>
           <div className="top-actions">
+            <InstallAppButton />
             <a className="button ghost" href="/api/sales/export" download="fayfashion-sales.csv">
               <Icon name="download" size={16} />
               Export CSV
