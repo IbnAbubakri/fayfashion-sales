@@ -967,7 +967,13 @@ function Dashboard({ user, onLogout }) {
           Prices are read live from fayfashioncart.com.ng and the markup is reversed using the storefront's own price ladder.
         </footer>
       </main>
-      <ChatWidget user={user} />
+      <ChatWidget
+        user={user}
+        onRecorded={(action) => {
+          const reload = action.type === 'capital_created' ? reloadCapital : reloadSales
+          Promise.resolve(reload()).catch(() => {})
+        }}
+      />
     </div>
   )
 }

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { priceMarkup, reverseMarkup } from '../shared/pricing.js'
+import { readSession } from '../shared/auth.js'
+import { buildRecordsContext, loadRecords, tryRecordCommand } from '../shared/records.js'
 
 // Bundled snapshot used when the live storefront catalogue cannot be reached.
 const bundledKnowledge = JSON.parse(
@@ -417,6 +419,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
+  if (!readSession(req)) {
+    return res.status(401).json({ error: 'Please sign in to use the sales assistant.' })
+  }
+
   let payload
   try {
     payload = await parseBody(req)
@@ -438,8 +444,34 @@ export default async function handler(req, res) {
 
   const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
   const knowledge = await loadKnowledge()
-  const { text, cards } = buildContext(lastQuestion, knowledge)
-  const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices.
+
+  let records
+  try {
+    records = await loadRecords()
+  } catch (err) {
+    console.error('[chat] Failed to load sales records', err)
+    return res.status(503).json({ error: 'I could not load your sales records right now. Please try again shortly.' })
+  }
+
+  // Deterministic recording path: actually inserts sales/capital into the database.
+  try {
+    const recorded = await tryRecordCommand(lastQuestion, knowledge)
+    if (recorded) {
+      return res.status(200).json({ reply: recorded.reply, products: [], action: recorded.action })
+    }
+  } catch (err) {
+    console.error('[chat] Failed to record entry', err)
+    return res.status(500).json({ error: err?.message || 'Could not save that record.' })
+  }
+
+  const recordsContext = buildRecordsContext(records)
+  const isRecordsQuery =
+    /\b(who owes|owing|owes me|debt|debtor|unpaid|partial payment|total (?:sales|profit|capital|revenue|collected|outstanding)|how much (?:is )?owed|business money|capital progress|recent sales|sales record|my records)\b/i.test(lastQuestion) &&
+    !/\b(price of|how much is|show me|category|product|buy)\b/i.test(lastQuestion)
+  const { text, cards } = isRecordsQuery
+    ? { text: 'PRODUCT LIST: omitted — this is a records question; answer from the LIVE SALES & CAPITAL RECORDS above.', cards: [] }
+    : buildContext(lastQuestion, knowledge)
+  const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices, AND the admin's real sales and capital records.
 
 === Core rules (never violate these) ===
 - Profit = amount_paid − actual_total (per-item: actual_total = actual_price × quantity).
@@ -469,6 +501,9 @@ export default async function handler(req, res) {
 - The chat UI displays photo cards with the in-stock items listed under "PHOTO CARDS SHOWN" (with their real catalogue photos and prices). When they fit the question, say "I've shown a few available options below" once; never paste image URLs, describe photos you cannot see, or claim a photo is shown for an out-of-stock item.
 
 === Grounded data ===
+${recordsContext}
+
+=== Product catalogue ===
 ${text}`
 
   const model = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b'

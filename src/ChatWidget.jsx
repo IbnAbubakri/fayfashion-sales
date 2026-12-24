@@ -65,10 +65,10 @@ function Icon({ name, size = 18 }) {
   return <div dangerouslySetInnerHTML={{ __html: svg }} style={{ width: size, height: size }} aria-hidden="true" />
 }
 
-export function ChatWidget({ user }) {
+export function ChatWidget({ user, onRecorded }) {
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState([
-    { role: 'assistant', content: "Hi! I'm your FayFashionCart sales assistant. Ask me about recording a sale, capital progress, or profit calculations." },
+    { role: 'assistant', content: "Hi! I'm your FayFashionCart sales assistant. I can see your live sales and capital records — ask who owes you, total profit, or say 'record sale | product: ... | customer: ... | paid: ...' to add a record." },
   ])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -110,6 +110,7 @@ export function ChatWidget({ user }) {
         ...m,
         { role: 'assistant', content: reply, products: Array.isArray(data.products) ? data.products : [] },
       ])
+      if (res.ok && data.action && onRecorded) onRecorded(data.action)
     } catch (err) {
       setMessages((m) => [
         ...m,
