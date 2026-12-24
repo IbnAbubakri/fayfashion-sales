@@ -1,9 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
 
-function formatPrice(n) {
-  return '₦' + Number(n || 0).toLocaleString()
-}
-
 function renderInline(text) {
   const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g)
   return parts.map((part, i) => {
@@ -108,7 +104,7 @@ export function ChatWidget({ user, onRecorded }) {
         : data.error || 'The chat service is unavailable. Please try again later.'
       setMessages((m) => [
         ...m,
-        { role: 'assistant', content: reply, products: Array.isArray(data.products) ? data.products : [] },
+        { role: 'assistant', content: reply },
       ])
       if (res.ok && data.action && onRecorded) onRecorded(data.action)
     } catch (err) {
@@ -146,13 +142,6 @@ export function ChatWidget({ user, onRecorded }) {
             {messages.map((m, i) => (
               <div key={i} className={`chat-message ${m.role}`}>
                 <div className="chat-bubble">{m.role === 'assistant' ? <MessageContent content={m.content} /> : m.content}</div>
-                {m.products?.length > 0 && (
-                  <div className="chat-products">
-                    {m.products.map((p) => (
-                      <ProductCard key={p.id} product={p} />
-                    ))}
-                  </div>
-                )}
               </div>
             ))}
             {sending && (

@@ -6,7 +6,7 @@ import {
 import { businessMoney } from './pricing.js'
 
 const N = (v) => Math.round(Number(v) || 0)
-export const formatNaira = (v) => `₦${N(v).toLocaleString('en-NG')}`
+export const formatNaira = (v) => `${N(v) < 0 ? '-' : ''}₦${Math.abs(N(v)).toLocaleString('en-NG')}`
 
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'at', 'bought', 'buy', 'by', 'capital', 'collected', 'customer',
@@ -44,16 +44,30 @@ export async function loadRecords() {
   return { sales: saleRows.map(publicSale), capital: capitalRows.map(publicCapital) }
 }
 
+export function buildCashflow({ sales, capital }) {
+  const salesValue = sales.reduce((s, x) => s + N(x.website_total), 0)
+  const collected = sales.reduce((s, x) => s + N(x.amount_paid), 0)
+  const outstanding = sales.reduce((s, x) => s + N(x.balance_due), 0)
+  const goodsCost = sales.reduce((s, x) => s + N(x.actual_total), 0)
+  const capitalIn = capital.reduce((s, x) => s + N(x.amount), 0)
+  const profit = collected - goodsCost
+  const totalInflow = collected + capitalIn
+  const totalOutflow = goodsCost
+  const netCashflow = totalInflow - totalOutflow
+  const businessMoney = capitalIn + profit
+  return {
+    salesValue, collected, outstanding, goodsCost, capitalIn,
+    profit, totalInflow, totalOutflow, netCashflow, businessMoney,
+  }
+}
+
 export function buildRecordsContext({ sales, capital }) {
-  const totalWebsite = sales.reduce((s, x) => s + N(x.website_total), 0)
-  const totalPaid = sales.reduce((s, x) => s + N(x.amount_paid), 0)
-  const totalDue = sales.reduce((s, x) => s + N(x.balance_due), 0)
-  const totalProfit = sales.reduce((s, x) => s + N(x.profit), 0)
-  const capitalTotal = capital.reduce((s, x) => s + N(x.amount), 0)
+  const c = buildCashflow({ sales, capital })
   const counts = { paid: 0, partial: 0, unpaid: 0 }
   for (const s of sales) if (counts[s.payment_status] !== undefined) counts[s.payment_status]++
 
-  // Group outstanding balances by customer (case-insensitive).
+  // Group outstanding balances by customer (case-insensitive). This is the
+  // authoritative "unpaid customers" list — includes partial and fully unpaid.
   const byCustomer = new Map()
   for (const s of sales) {
     if (N(s.balance_due) <= 0 || !String(s.customer_name || '').trim()) continue
@@ -67,30 +81,41 @@ export function buildRecordsContext({ sales, capital }) {
   }
   const debtors = [...byCustomer.values()].sort((a, b) => b.totalDue - a.totalDue)
 
-  const debtorLines = debtors.slice(0, 40).map((d) => {
+  const debtorLines = debtors.slice(0, 60).map((d, i) => {
     const items = d.sales.slice(0, 8)
-      .map((s) => `#${s.id} ${s.sale_date} ${s.product_name}${s.quantity > 1 ? ` ×${s.quantity}` : ''} (total ${formatNaira(s.website_total)}, paid ${formatNaira(s.amount_paid)}, owes ${formatNaira(s.balance_due)})`)
+      .map((s) => `#${s.id} ${s.sale_date} ${s.product_name}${s.quantity > 1 ? ` ×${s.quantity}` : ''} (value ${formatNaira(s.website_total)}, paid ${formatNaira(s.amount_paid)}, owes ${formatNaira(s.balance_due)})`)
       .join('; ')
-    return `- **${d.customer}** owes ${formatNaira(d.totalDue)} across ${d.sales.length} sale(s): ${items}`
+    return `${i + 1}. **${d.customer}** — owes ${formatNaira(d.totalDue)} across ${d.sales.length} sale(s): ${items}`
   }).join('\n')
 
   const recentLines = sales.slice(0, 30).map((s) => {
     return `- #${s.id} | ${s.sale_date} | ${s.product_name}${s.quantity > 1 ? ` ×${s.quantity}` : ''} | customer: ${s.customer_name || '(none)'} | website_total: ${formatNaira(s.website_total)} | paid: ${formatNaira(s.amount_paid)} | balance_due: ${formatNaira(s.balance_due)} | status: ${s.payment_status} | actual_total: ${formatNaira(s.actual_total)} | profit: ${formatNaira(s.profit)}`
   }).join('\n')
 
-  const capitalLines = capital.slice(0, 12).map((c) => {
-    return `- #${c.id} | ${c.contribution_date} | ${formatNaira(c.amount)} | source: ${c.source || '(none)'}${c.note ? ` | note: ${c.note}` : ''}`
+  const capitalLines = capital.slice(0, 12).map((x) => {
+    return `- #${x.id} | ${x.contribution_date} | ${formatNaira(x.amount)} | source: ${x.source || '(none)'}${x.note ? ` | note: ${x.note}` : ''}`
   }).join('\n')
 
   return [
     '=== LIVE SALES & CAPITAL RECORDS (from the database — authoritative) ===',
     `TOTAL SALES: ${sales.length} (Paid: ${counts.paid}, Partial: ${counts.partial}, Unpaid: ${counts.unpaid})`,
-    `TOTAL WEBSITE VALUE: ${formatNaira(totalWebsite)} | TOTAL COLLECTED: ${formatNaira(totalPaid)} | TOTAL OUTSTANDING: ${formatNaira(totalDue)}`,
-    `TOTAL ACTUAL COST: ${formatNaira(sales.reduce((s, x) => s + N(x.actual_total), 0))} | TOTAL PROFIT: ${formatNaira(totalProfit)}`,
-    `CAPITAL CONTRIBUTIONS: ${capital.length} totalling ${formatNaira(capitalTotal)} | BUSINESS MONEY (capital + profit): ${formatNaira(businessMoney(capitalTotal, totalProfit))}`,
+    `TOTAL SALES VALUE (expected customer inflow): ${formatNaira(c.salesValue)}`,
     '',
-    `CUSTOMERS WHO OWE (${debtors.length}):`,
-    debtorLines || '(none — no unpaid balances)',
+    '=== CASHFLOW MATH (exact — quote these figures, never recompute by hand) ===',
+    `INFLOW FROM CUSTOMERS (sum of amount_paid on all sales): ${formatNaira(c.collected)}`,
+    `INFLOW FROM CAPITAL (sum of capital contributions): ${formatNaira(c.capitalIn)}`,
+    `TOTAL INFLOW (customer collections + capital): ${formatNaira(c.totalInflow)}`,
+    `OUTFLOW (supplier/actual cost of goods sold = sum of actual_price × quantity): ${formatNaira(c.totalOutflow)}`,
+    `NET CASHFLOW (total inflow − outflow): ${formatNaira(c.netCashflow)}`,
+    `SALES PROFIT (customer collections − outflow): ${formatNaira(c.profit)}`,
+    `BUSINESS MONEY (capital + sales profit): ${formatNaira(c.businessMoney)}`,
+    `OUTSTANDING BALANCES (future expected inflow = sales value − collections): ${formatNaira(c.outstanding)}`,
+    `CHECK: ${formatNaira(c.collected)} + ${formatNaira(c.outstanding)} = ${formatNaira(c.salesValue)}; ${formatNaira(c.capitalIn)} + ${formatNaira(c.profit)} = ${formatNaira(c.businessMoney)}`,
+    'PER-SALE RULES: website_total = website_price × quantity; actual_total = actual_price × quantity; balance_due = max(0, website_total − amount_paid); profit = amount_paid − actual_total; status = Paid (balance_due = 0), Partial (0 < amount_paid < website_total), Unpaid (amount_paid = 0).',
+    'Capital is an INFLOW of owner money, NOT sales revenue and NOT profit; profit comes only from customer collections minus the cost of goods sold.',
+    '',
+    `UNPAID CUSTOMERS — EVERYONE WITH A BALANCE > ₦0 (${debtors.length} customer(s), total owed ${formatNaira(c.outstanding)}):`,
+    debtorLines || '(none — every customer with a recorded name has paid in full)',
     '',
     'RECENT SALES (newest first):',
     recentLines || '(no sales recorded yet)',
@@ -99,11 +124,12 @@ export function buildRecordsContext({ sales, capital }) {
     capitalLines || '(no capital entries yet)',
     '',
     'RECORDING RULES:',
-    '- To answer "who owes me", "how much is owed", "show unpaid/partial sales", "total profit", or "capital", quote ONLY the LIVE RECORDS above (names, sale IDs, dates, amounts). Never invent a customer or balance.',
+    '- To answer "who owes me", "unpaid customers", "list of debtors", "how much is owed", "inflow", "outflow", "profit", "capital", or "totals", quote ONLY the figures and names above (exact ₦ amounts, sale IDs, dates). Never invent a customer, balance, or calculation.',
     '- If the user wants to ADD/RECORD a sale or capital entry, give them this exact format if details are missing:',
     '  "record sale | product: <name or ID> | customer: <name> | paid: <amount> | qty: <number> | date: YYYY-MM-DD"',
     '  or "add capital | amount: <amount> | date: YYYY-MM-DD | source: <optional>"',
     '- Tell them you can record it directly from chat when they send the details, or they can use the Record Sale form in the dashboard.',
+    '- NEVER mention or offer product pictures/photos — this assistant is text-only.',
   ].join('\n')
 }
 

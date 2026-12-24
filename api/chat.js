@@ -289,7 +289,6 @@ function buildContext(question, knowledge) {
         'DASHBOARD FAQ:',
         faq,
       ].join('\n'),
-      cards: [],
     }
   }
 
@@ -376,19 +375,6 @@ function buildContext(question, knowledge) {
     .map(([k, v]) => `- ${k}: ${v}`)
     .join('\n')
 
-  const cards = ranked
-    .filter(({ p }) => p.inStock !== false && p.image)
-    .slice(0, 4)
-    .map(({ p }) => ({
-      id: p.id,
-      name: p.name,
-      price: p.websitePrice,
-      ...(p.websitePriceTo ? { priceTo: p.websitePriceTo } : {}),
-      actualPrice: p.actualPrice,
-      image: p.image,
-      inStock: true,
-    }))
-
   return {
     text: [
       `CATALOGUE: ${knowledge.totalProducts} products, synced ${knowledge.syncedAt || 'recently'}.`,
@@ -399,7 +385,6 @@ function buildContext(question, knowledge) {
         : `MATCHING PRODUCTS: ${pool.length} (showing the most relevant ${Math.min(18, pool.length)} below; website price = customer price, actual price = supplier/cost price):`,
       !hasKeywords && tokens.length ? 'NOTE: No exact product-name match; these are the closest available matches.' : '',
       selected || '(no products match these filters)',
-      cards.length ? `PHOTO CARDS SHOWN: ${cards.map((c) => c.name).join('; ')}` : '',
       '',
       `MARKUP LADDER (website price = supplier price + markup): ${ladder}`,
       `CAPITAL GOAL: ₦${Number(capital.total || 100000).toLocaleString()} total, ₦${Number(capital.weekly || 10000).toLocaleString()} weekly for ${capital.weeks || 10} weeks; ${capital.businessMoneyFormula || 'capital + allTimeProfit'}.`,
@@ -409,7 +394,6 @@ function buildContext(question, knowledge) {
     ]
       .filter(Boolean)
       .join('\n'),
-    cards,
   }
 }
 
@@ -466,12 +450,20 @@ export default async function handler(req, res) {
 
   const recordsContext = buildRecordsContext(records)
   const isRecordsQuery =
-    /\b(who owes|owing|owes me|owed|debt|debtor|unpaid|partial payment|total (?:sales|profit|capital|revenue|collected|outstanding)|how much (?:is )?owed|business money|capital (?:progress|added|so far|total)|profit so far|recent sales|sales record|my records)\b/i.test(lastQuestion) &&
+    /\b(who owes|owing|owes me|owed|debt|debtor|unpaid customers|unpaid|partial payment|inflow|outflow|cash.?flow|net cash|total (?:sales|profit|capital|revenue|collected|outstanding)|how much (?:is )?owed|business money|capital (?:progress|added|so far|total)|profit so far|recent sales|sales record|my records)\b/i.test(lastQuestion) &&
     !/\b(price of|under ₦|below ₦|between ₦|category|show me (?:some |a few )?(?:available )?(?:products|items|bags|shoes|dresses))\b/i.test(lastQuestion)
-  const { text, cards } = isRecordsQuery
-    ? { text: 'PRODUCT LIST: omitted — this is a records question; answer from the LIVE SALES & CAPITAL RECORDS above.', cards: [] }
+  const { text } = isRecordsQuery
+    ? { text: 'PRODUCT LIST: omitted — this is a records question; answer from the LIVE SALES & CAPITAL RECORDS above.' }
     : buildContext(lastQuestion, knowledge)
   const systemPrompt = `You are the FayFashionCart sales admin assistant for the private sales dashboard. You have the full ${knowledge.totalProducts}-product catalogue with both customer (website) prices and supplier (actual) prices, AND the admin's real sales and capital records.
+
+=== Cashflow & accounting rules (never violate these) ===
+- INFLOW = money received: customer collections (sum of amount_paid) + capital contributions. Capital is owner money coming in, NOT sales revenue and NOT profit.
+- OUTFLOW = money spent on goods sold: supplier/actual cost (sum of actual_price × quantity).
+- NET CASHFLOW = total inflow − total outflow. SALES PROFIT = customer collections − outflow. BUSINESS MONEY = capital + sales profit (equals net cashflow).
+- OUTSTANDING (money still owed to the business, future expected inflow) = sales value − customer collections = sum of balance_due.
+- Per-sale: website_total = website_price × quantity; actual_total = actual_price × quantity; balance_due = max(0, website_total − amount_paid); profit = amount_paid − actual_total.
+- Always quote the exact pre-computed numbers under "CASHFLOW MATH" and "UNPAID CUSTOMERS" in the grounded data. Never recompute large sums mentally, never round differently, and never invent a customer or balance.
 
 === Core rules (never violate these) ===
 - Profit = amount_paid − actual_total (per-item: actual_total = actual_price × quantity).
@@ -497,8 +489,8 @@ export default async function handler(req, res) {
 - Format replies for easy reading:
   - Start with one short sentence that directly answers the question.
   - Then put matching products as a bullet list (one product per line): "- **Product name** (ID) — website ₦X / actual ₦Y (in stock/OUT OF STOCK)".
-  - If relevant, end with one short action tip (e.g. record sale / check stock). Do NOT add a "Photo cards shown" section.
-- The chat UI displays photo cards with the in-stock items listed under "PHOTO CARDS SHOWN" (with their real catalogue photos and prices). When they fit the question, say "I've shown a few available options below" once; never paste image URLs, describe photos you cannot see, or claim a photo is shown for an out-of-stock item.
+  - If relevant, end with one short action tip (e.g. record sale / check stock).
+- Text-only assistant: NEVER show, offer, or refer to product pictures/photos/image cards, and never paste image URLs.
 
 === Grounded data ===
 ${recordsContext}
@@ -558,7 +550,7 @@ ${text}`
       console.error('[chat] Empty reply from NVIDIA', result.finishReason)
       return res.status(502).json({ error: 'I could not generate a reply. Please try again.' })
     }
-    return res.status(200).json({ reply, products: cards })
+    return res.status(200).json({ reply })
   } catch (err) {
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
       console.error('[chat] NVIDIA request timed out')
