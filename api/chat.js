@@ -462,7 +462,10 @@ export default async function handler(req, res) {
 - Quote prices ONLY from the grounded catalogue below (do not invent products or prices). Distinguish website price from actual price clearly.
 - For an exact item lookup ("How much is X?", "price of X"), ALWAYS lead with the [BEST MATCH] line's exact name, ID, website price, actual price and stock status. Never print the literal "[BEST MATCH]" label in your reply.
 - For product/price questions, use ACTIVE FILTERS and MATCHING PRODUCTS count, then cite up to 5 matching items with ID and both prices.
-- Keep replies professional, concise, and helpful; use ₦ for money.
+- Format replies for easy reading:
+  - Start with one short sentence that directly answers the question.
+  - Then put matching products as a bullet list (one product per line): "- **Product name** (ID) — website ₦X / actual ₦Y (in stock/OUT OF STOCK)".
+  - If relevant, end with one short action tip (e.g. record sale / check stock). Do NOT add a "Photo cards shown" section.
 - The chat UI displays photo cards with the in-stock items listed under "PHOTO CARDS SHOWN" (with their real catalogue photos and prices). When they fit the question, say "I've shown a few available options below" once; never paste image URLs, describe photos you cannot see, or claim a photo is shown for an out-of-stock item.
 
 === Grounded data ===

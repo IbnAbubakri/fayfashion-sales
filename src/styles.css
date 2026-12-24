@@ -968,6 +968,12 @@ tfoot td {
   border: 1px solid var(--line);
   border-bottom-left-radius: 2px;
 }
+.chat-content { display: flex; flex-direction: column; gap: 6px; }
+.chat-line { margin: 0; line-height: 1.55; }
+.chat-spacer { height: 2px; }
+.chat-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.chat-list li { line-height: 1.5; }
+.chat-bubble strong { font-weight: 700; color: #1a1209; }
 .chat-typing { font-style: italic; color: var(--muted); font-size: 12px; }
 
 .chat-products {

@@ -4,6 +4,35 @@ function formatPrice(n) {
   return '₦' + Number(n || 0).toLocaleString()
 }
 
+function renderInline(text) {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>
+    return <span key={i}>{part}</span>
+  })
+}
+
+function MessageContent({ content }) {
+  const lines = String(content || '').split('\n')
+  const blocks = []
+  let list = []
+  const flushList = () => {
+    if (!list.length) return
+    blocks.push(<ul className="chat-list" key={`l-${blocks.length}`}>{list.map((item,i)=><li key={i}>{renderInline(item)}</li>)}</ul>)
+    list = []
+  }
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    const bullet = line.match(/^\s*[-*]\s+(.*)/)
+    if (bullet) { list.push(bullet[1]); continue }
+    flushList()
+    if (!line.trim()) blocks.push(<div className="chat-spacer" key={`s-${blocks.length}`} />)
+    else blocks.push(<p className="chat-line" key={`p-${blocks.length}`}>{renderInline(line)}</p>)
+  }
+  flushList()
+  return <div className="chat-content">{blocks}</div>
+}
+
 function ProductCard({ product }) {
   const [imageError, setImageError] = useState(false)
   return (
@@ -115,7 +144,7 @@ export function ChatWidget({ user }) {
           <div className="chat-messages">
             {messages.map((m, i) => (
               <div key={i} className={`chat-message ${m.role}`}>
-                <span className="chat-bubble">{m.content}</span>
+                <div className="chat-bubble">{m.role === 'assistant' ? <MessageContent content={m.content} /> : m.content}</div>
                 {m.products?.length > 0 && (
                   <div className="chat-products">
                     {m.products.map((p) => (
