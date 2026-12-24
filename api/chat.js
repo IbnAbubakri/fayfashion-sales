@@ -466,8 +466,8 @@ export default async function handler(req, res) {
 
   const recordsContext = buildRecordsContext(records)
   const isRecordsQuery =
-    /\b(who owes|owing|owes me|debt|debtor|unpaid|partial payment|total (?:sales|profit|capital|revenue|collected|outstanding)|how much (?:is )?owed|business money|capital progress|recent sales|sales record|my records)\b/i.test(lastQuestion) &&
-    !/\b(price of|how much is|show me|category|product|buy)\b/i.test(lastQuestion)
+    /\b(who owes|owing|owes me|owed|debt|debtor|unpaid|partial payment|total (?:sales|profit|capital|revenue|collected|outstanding)|how much (?:is )?owed|business money|capital (?:progress|added|so far|total)|profit so far|recent sales|sales record|my records)\b/i.test(lastQuestion) &&
+    !/\b(price of|under ₦|below ₦|between ₦|category|show me (?:some |a few )?(?:available )?(?:products|items|bags|shoes|dresses))\b/i.test(lastQuestion)
   const { text, cards } = isRecordsQuery
     ? { text: 'PRODUCT LIST: omitted — this is a records question; answer from the LIVE SALES & CAPITAL RECORDS above.', cards: [] }
     : buildContext(lastQuestion, knowledge)
