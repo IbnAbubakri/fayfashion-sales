@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from './api'
 import BrandLogo from './BrandLogo'
+import { InstallAppButton } from './InstallAppButton'
 
 function Icon({ name, size = 18 }) {
   const paths = {
@@ -134,6 +135,8 @@ export default function Login({ onSuccess }) {
               {busy ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
+
+          <div className="auth-install"><InstallAppButton /></div>
 
           <p className="auth-security">
             <Icon name="shield" size={15} />

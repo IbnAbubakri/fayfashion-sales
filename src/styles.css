@@ -1064,3 +1064,5 @@ tfoot td {
   line-height: 1.45;
   color: var(--ink);
 }
+
+.auth-install { display: flex; justify-content: center; margin-top: 14px; }
